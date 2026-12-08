@@ -74,6 +74,10 @@
   .bar-fill.first { background: var(--green); }
   .card.bad .bar-fill.first { background: var(--bad); }
   .hidden { display: none; }
+  .crop { width: 96px; height: 96px; border-radius: 10px; border: 1px solid var(--line); image-rendering: auto; margin-top: 14px; }
+  .note { margin: 12px 0 0; font-size: 0.85rem; color: var(--muted); }
+  .look { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+  .look span { font-size: 0.8rem; color: var(--muted); }
   footer { margin: 26px 2px 0; font-size: 0.8rem; color: var(--muted); }
   footer strong { color: var(--ink); }
   @media (max-width: 360px) { .picker { grid-template-columns: 1fr; } }
@@ -83,7 +87,7 @@
 <main>
   <header>
     <h1>What is wrong with this leaf?</h1>
-    <p class="sub">Take a photo of a guava, fig or mango leaf. The page names the tree, the condition and how sure it is. Everything runs on the phone; no photo leaves the device.</p>
+    <p class="sub">Take a photo of a guava, fig or mango leaf. The page finds the leaf, names the tree and the condition, and tells you when it is not sure. Everything runs on the phone; no photo leaves the device.</p>
   </header>
 
   <div class="picker">
@@ -95,6 +99,7 @@
     </label>
   </div>
   <p class="status" id="status">Loading model ...</p>
+  <p class="status tips">For a better answer: one leaf filling most of the frame, in daylight, and keep the camera's watermark bar out of the shot.</p>
 
   <div id="preview-wrap"><canvas id="preview" width="64" height="64"></canvas></div>
 
@@ -109,11 +114,14 @@
         <span class="conf"><span id="confidence">-</span><span class="conf-label">confidence</span></span>
       </div>
       <div class="bars" id="bars"></div>
+      <p class="note" id="note"></p>
+      <div class="look"><canvas id="crop" class="crop hidden" width="96" height="96"></canvas><span>What the model looked at</span></div>
     </div>
   </section>
 
   <footer>
-    <p><strong>Top 3 probabilities</strong> are shown above. The model was trained on field photos from three open datasets and is small on purpose (it runs offline in the browser at 64x64 pixels). Treat the answer as a hint, not a diagnosis: unusual lighting, a leaf that is not guava, fig or mango, or heavy blur can push it to the wrong class.</p>
+    <p><strong>How it works.</strong> The page first looks for the leaf in your photo (the dashed box), crops it, then classifies the crop at 96x96 pixels. If it finds no leaf, or the model is not confident enough, it says so instead of guessing. Everything runs on your phone; no photo leaves the device.</p>
+    <p><strong>Top 3 probabilities</strong> are shown above. The model was trained on field photos from three open datasets. Treat the answer as a hint, not a diagnosis: unusual lighting, a leaf that is not guava, fig or mango, or heavy blur can push it to the wrong class.</p>
   </footer>
 </main>
 <script src="app.js"></script>
