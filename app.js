@@ -303,7 +303,7 @@
     return fetch('model.json').then(function (r) { return r.json(); }).then(function (json) {
       model = createModel(json);
       setStatus('Model ready: ' + model.classes.length + ' classes, ' + json.param_count + ' weights, ' +
-                Math.round(json.file_kb) + ' KB.', false);
+                Math.round(json.file_kb || JSON.stringify(json).length / 1024) + ' KB.', false);
     });
   }
 
