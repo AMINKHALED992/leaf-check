@@ -42,12 +42,21 @@
       classes: json.classes,
       mean: json.normalisation.mean,
       std: json.normalisation.std,
-      temperature: cls.temperature || 1,
+      tempSpecies: cls.temperature_species || 1,
+      tempCond: cls.temperature_cond || 1,
+      species: json.species || ['fig', 'guava', 'mango', 'no_leaf'],
+      speciesIdx: (function () {
+        var out = [[], [], []];
+        (json.species_of || []).forEach(function (sp, i) { if (sp < 3) out[sp].push(i); });
+        return out;
+      })(),
       threshold: json.threshold || 0,
       noLeaf: json.no_leaf_index,
       clsConv: cls.conv.map(foldConv),
-      fcW: b64ToFloat32(cls.fc_w),
-      fcB: b64ToFloat32(cls.fc_b),
+      spW: b64ToFloat32(cls.fc_species_w),
+      spB: b64ToFloat32(cls.fc_species_b),
+      cdW: b64ToFloat32(cls.fc_cond_w),
+      cdB: b64ToFloat32(cls.fc_cond_b),
       detConv: det.conv.map(foldConv),
       detW: b64ToFloat32(det.head.w),
       detB: b64ToFloat32(det.head.b)
@@ -195,16 +204,35 @@
     return exps;
   }
 
-  function classify(model, px) {
+  function features(model, px) {
     var S = model.size, x = { data: px, c: 3, h: S, w: S };
     for (var i = 0; i < model.clsConv.length; i++) x = conv2d(x.data, x.c, x.h, x.w, model.clsConv[i], true);
-    var v = gap(x), n = model.fcB.length, logits = new Float32Array(n);
-    for (var o = 0; o < n; o++) {
-      var acc = model.fcB[o];
-      for (var k = 0; k < v.length; k++) acc += v[k] * model.fcW[o * v.length + k];
-      logits[o] = acc;
+    return gap(x);
+  }
+
+  function linear(w, b, v) {
+    var out = new Float32Array(b.length);
+    for (var o = 0; o < b.length; o++) {
+      var acc = b[o];
+      for (var k = 0; k < v.length; k++) acc += v[k] * w[o * v.length + k];
+      out[o] = acc;
     }
-    return logits;
+    return out;
+  }
+
+  /* Species first, then the condition scored only inside that species. */
+  function classify(model, px) {
+    var v = features(model, px);
+    var ps = softmaxWithT(linear(model.spW, model.spB, v), model.tempSpecies);
+    var pc = softmaxWithT(linear(model.cdW, model.cdB, v), model.tempCond);
+    var joint = new Float32Array(17), s, k, idx, sum;
+    for (s = 0; s < 3; s++) {
+      idx = model.speciesIdx[s];
+      sum = 0;
+      for (k = 0; k < idx.length; k++) sum += pc[idx[k]];
+      for (k = 0; k < idx.length; k++) joint[idx[k]] = ps[s] * pc[idx[k]] / (sum || 1);
+    }
+    return { joint: joint, speciesProb: ps };
   }
 
   /* Full pipeline on an RGBA buffer. Returns the decision plus what it looked at. */
@@ -228,20 +256,24 @@
     res.cropW = cw; res.cropH = ch; res.cropRGBA = crop;
     var clb = letterbox(model, crop, cw, ch);
     res.cropPx = clb.data;
-    var logits = classify(model, clb.data);
-    var probs = softmaxWithT(logits, model.temperature);
+    var heads = classify(model, clb.data);
+    var probs = heads.joint, ps = heads.speciesProb;
     var order = Array.prototype.slice.call(probs).map(function (p, i) { return { index: i, prob: p, label: model.classes[i] }; })
       .sort(function (a, b) { return b.prob - a.prob; });
+    var spBest = 0;
+    for (var si = 1; si < 4; si++) if (ps[si] > ps[spBest]) spBest = si;
     res.probs = probs; res.top3 = order.slice(0, 3); res.top = order[0];
+    res.speciesIndex = spBest; res.speciesProb = ps[spBest]; res.noLeafProb = ps[3];
     res.species = order[0].label.split('_')[0];
     res.condition = order[0].label.split('_').slice(1).join('_');
     res.confidence = order[0].prob;
-    res.kind = (order[0].index === model.noLeaf || order[0].prob < model.threshold) ? 'unsure' : 'answer';
+    if (spBest === 3) res.kind = 'no_leaf';
+    else res.kind = order[0].prob < model.threshold ? 'unsure' : 'answer';
     return res;
   }
 
   var api = { createModel: createModel, letterbox: letterbox, resizeRGBA: resizeRGBA,
-              detMask: detMask, bboxGrid: bboxGrid, classify: classify,
+              detMask: detMask, bboxGrid: bboxGrid, classify: classify, features: features,
               softmaxWithT: softmaxWithT, predictRGBA: predictRGBA };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.LeafNet = api;
